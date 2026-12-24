@@ -110,6 +110,16 @@ pub fn carbon_binding(binding: &ShortcutBinding) -> Option<ShortcutBinding> {
     imp::carbon_binding(binding)
 }
 
+/// As [`carbon_binding`], but only for shortcuts that then behave the same: no
+/// one-sided modifiers, and nothing macOS may use itself. macOS still acts on a
+/// shortcut of its own (Command+Space also opens Spotlight), where handy-keys
+/// blocks it. Its own ones use Command, Control or special keys, not Option
+/// with a character.
+#[cfg(target_os = "macos")]
+pub fn exact_carbon_binding(binding: &ShortcutBinding) -> Option<ShortcutBinding> {
+    imp::exact_carbon_binding(binding)
+}
+
 /// Managed state + monitor startup. On non-macOS platforms the state exists
 /// but the monitor never runs and everything reports disabled.
 pub fn init(app: &AppHandle) {
@@ -462,6 +472,28 @@ mod imp {
         }
     }
 
+    pub fn exact_carbon_binding(binding: &ShortcutBinding) -> Option<ShortcutBinding> {
+        use handy_keys::Modifiers as M;
+
+        let hotkey: handy_keys::Hotkey = binding.current_binding.parse().ok()?;
+        let key = hotkey.key.as_ref()?.to_string();
+        let option_only =
+            hotkey.modifiers.intersects(M::OPT) && !hotkey.modifiers.intersects(M::CMD | M::CTRL);
+        let own = match key.as_str() {
+            "Escape" => hotkey.modifiers.is_empty(),
+            "Space" => option_only,
+            _ => option_only && key.chars().count() == 1,
+        };
+        if !own {
+            return None;
+        }
+        let (current_binding, degraded) = carbon_equivalent(&hotkey)?;
+        (!degraded).then(|| ShortcutBinding {
+            current_binding,
+            ..binding.clone()
+        })
+    }
+
     /// Registrations match only when the callback id and Carbon string match.
     fn same_shadow(a: &ShortcutBinding, b: &ShortcutBinding) -> bool {
         a.id == b.id && a.current_binding == b.current_binding
@@ -505,6 +537,8 @@ mod imp {
 
                 match plan_fallback_binding(id, binding) {
                     ShadowPlan::Immune => immune += 1,
+                    // handy-keys already registers these as system hotkeys.
+                    _ if exact_carbon_binding(binding).is_some() => immune += 1,
                     ShadowPlan::Uncovered => next.uncovered.push(id.clone()),
                     ShadowPlan::Shadow { shadow, degraded } => {
                         wanted.push((id.clone(), shadow, degraded))

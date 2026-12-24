@@ -21,6 +21,11 @@
 //! from a single thread. Commands (register/unregister) are sent via an mpsc
 //! channel and responses are synchronously awaited.
 //!
+//! On macOS a `HotkeyManager` sees every key and click, and macOS shows the
+//! user that Handy is accessing them for as long as it runs. So it only runs
+//! while a shortcut needs it; those a system hotkey can stand in for, such as
+//! Option+Space, are registered as one (see [`system_hotkey`]).
+//!
 //! ## Recording Mode
 //!
 //! For UI key capture, a separate `KeyboardListener` is created on-demand and
@@ -85,9 +90,25 @@ pub struct FrontendKeyEvent {
     pub hotkey_string: String,
 }
 
+fn create_manager() -> Result<HotkeyManager, String> {
+    HotkeyManager::new_with_blocking().map_err(|e| format!("Failed to create HotkeyManager: {e}"))
+}
+
+/// `binding` as a system hotkey, if that behaves exactly the same.
+fn system_hotkey(binding: &ShortcutBinding) -> Option<ShortcutBinding> {
+    #[cfg(target_os = "macos")]
+    return crate::secure_input::exact_carbon_binding(binding)
+        .filter(|hotkey| super::tauri_impl::validate_shortcut(&hotkey.current_binding).is_ok());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = binding;
+        None
+    }
+}
+
 impl HandyKeysState {
     /// Create a new HandyKeysState
-    pub fn new(app: AppHandle) -> Result<Self, String> {
+    pub fn new(app: AppHandle, needs_manager: bool) -> Result<Self, String> {
         let (cmd_tx, cmd_rx) = mpsc::channel::<ManagerCommand>();
 
         // Start the manager thread
@@ -95,8 +116,7 @@ impl HandyKeysState {
         // Create the manager here rather than inside the thread so a startup
         // failure (e.g. missing Accessibility permission) reaches the caller,
         // which can then fall back to the Tauri implementation.
-        let manager = HotkeyManager::new_with_blocking()
-            .map_err(|e| format!("Failed to create HotkeyManager: {e}"))?;
+        let manager = needs_manager.then(create_manager).transpose()?;
         let thread_handle = thread::spawn(move || {
             Self::manager_thread(cmd_rx, app_clone, manager);
         });
@@ -112,7 +132,11 @@ impl HandyKeysState {
     }
 
     /// The main manager thread - owns the HotkeyManager and processes commands
-    fn manager_thread(cmd_rx: Receiver<ManagerCommand>, app: AppHandle, manager: HotkeyManager) {
+    fn manager_thread(
+        cmd_rx: Receiver<ManagerCommand>,
+        app: AppHandle,
+        mut manager: Option<HotkeyManager>,
+    ) {
         info!("handy-keys manager thread started");
 
         // Maps binding IDs to HotkeyIds and hotkey strings
@@ -121,7 +145,7 @@ impl HandyKeysState {
 
         loop {
             // Check for hotkey events (non-blocking)
-            while let Some(event) = manager.try_recv() {
+            while let Some(event) = manager.as_ref().and_then(HotkeyManager::try_recv) {
                 if let Some((binding_id, hotkey_string)) = hotkey_to_binding.get(&event.id) {
                     debug!(
                         "handy-keys event: binding={}, hotkey={}, state={:?}",
@@ -141,7 +165,7 @@ impl HandyKeysState {
                         response,
                     } => {
                         let result = Self::do_register(
-                            &manager,
+                            &mut manager,
                             &mut binding_to_hotkey,
                             &mut hotkey_to_binding,
                             &binding_id,
@@ -154,7 +178,7 @@ impl HandyKeysState {
                         response,
                     } => {
                         let result = Self::do_unregister(
-                            &manager,
+                            &mut manager,
                             &mut binding_to_hotkey,
                             &mut hotkey_to_binding,
                             &binding_id,
@@ -181,7 +205,7 @@ impl HandyKeysState {
 
     /// Register a hotkey
     fn do_register(
-        manager: &HotkeyManager,
+        manager: &mut Option<HotkeyManager>,
         binding_to_hotkey: &mut HashMap<String, HotkeyId>,
         hotkey_to_binding: &mut HashMap<HotkeyId, (String, String)>,
         binding_id: &str,
@@ -191,7 +215,11 @@ impl HandyKeysState {
             .parse()
             .map_err(|e| format!("Failed to parse hotkey '{}': {}", hotkey_string, e))?;
 
-        let id = manager
+        let running = match manager {
+            Some(running) => running,
+            None => manager.insert(create_manager()?),
+        };
+        let id = running
             .register(hotkey)
             .map_err(|e| format!("Failed to register hotkey: {}", e))?;
 
@@ -207,17 +235,20 @@ impl HandyKeysState {
 
     /// Unregister a hotkey
     fn do_unregister(
-        manager: &HotkeyManager,
+        manager: &mut Option<HotkeyManager>,
         binding_to_hotkey: &mut HashMap<String, HotkeyId>,
         hotkey_to_binding: &mut HashMap<HotkeyId, (String, String)>,
         binding_id: &str,
     ) -> Result<(), String> {
-        if let Some(id) = binding_to_hotkey.remove(binding_id) {
-            manager
+        if let (Some(running), Some(id)) = (&*manager, binding_to_hotkey.remove(binding_id)) {
+            running
                 .unregister(id)
                 .map_err(|e| format!("Failed to unregister hotkey: {}", e))?;
             hotkey_to_binding.remove(&id);
             debug!("Unregistered handy-keys shortcut: {}", binding_id);
+        }
+        if cfg!(target_os = "macos") && binding_to_hotkey.is_empty() {
+            *manager = None;
         }
         Ok(())
     }
@@ -419,10 +450,9 @@ pub fn validate_shortcut(raw: &str) -> Result<(), String> {
 
 /// Initialize handy-keys shortcuts
 pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
-    let state = HandyKeysState::new(app.clone())?;
-
     let default_bindings = settings::get_default_settings().bindings;
     let user_settings = settings::load_or_create_app_settings(app);
+    let mut bindings = Vec::new();
 
     // Register all bindings except cancel (which is dynamic)
     for (id, default_binding) in default_bindings {
@@ -440,21 +470,29 @@ pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
             .cloned()
             .unwrap_or(default_binding);
 
-        if let Err(e) = state.register(&binding) {
+        bindings.push(binding);
+    }
+
+    let needs_manager = bindings.iter().any(|b| system_hotkey(b).is_none());
+    app.manage(HandyKeysState::new(app.clone(), needs_manager)?);
+    for binding in bindings {
+        let id = binding.id.clone();
+        if let Err(e) = register_shortcut(app, binding) {
             error!(
                 "Failed to register handy-keys shortcut {} during init: {}",
                 id, e
             );
         }
     }
-
-    app.manage(state);
     info!("handy-keys shortcuts initialized");
     Ok(())
 }
 
 /// Register a shortcut
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
+    if let Some(hotkey) = system_hotkey(&binding) {
+        return super::tauri_impl::register_shortcut(app, hotkey);
+    }
     let state = app
         .try_state::<HandyKeysState>()
         .ok_or("HandyKeysState not initialized")?;
@@ -463,6 +501,9 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
 
 /// Unregister a shortcut
 pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
+    if let Some(hotkey) = system_hotkey(&binding) {
+        return super::tauri_impl::unregister_shortcut(app, hotkey);
+    }
     let state = app
         .try_state::<HandyKeysState>()
         .ok_or("HandyKeysState not initialized")?;
@@ -522,4 +563,57 @@ pub fn stop_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     let result = state.stop_recording();
     super::resume_all_shortcuts(&app);
     result
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    fn as_system_hotkey(shortcut: &str) -> Option<String> {
+        let binding = ShortcutBinding {
+            current_binding: shortcut.into(),
+            ..settings::get_default_settings().bindings["transcribe"].clone()
+        };
+        system_hotkey(&binding).map(|hotkey| hotkey.current_binding)
+    }
+
+    #[test]
+    fn default_shortcuts_need_no_keyboard_listener() {
+        for binding in settings::get_default_settings().bindings.values() {
+            assert!(system_hotkey(binding).is_some(), "{binding:?}");
+        }
+    }
+
+    #[test]
+    fn option_shortcuts_are_system_hotkeys() {
+        for shortcut in ["option+space", "shift+option+d", "option+1", "escape"] {
+            assert!(as_system_hotkey(shortcut).is_some(), "{shortcut}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_the_system_cannot_match_exactly_keep_the_listener() {
+        for shortcut in [
+            "fn+space",
+            "fn",
+            "option",
+            "option_left+space",
+            "option+mouse4",
+        ] {
+            assert_eq!(as_system_hotkey(shortcut), None, "{shortcut}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_macos_may_use_itself_keep_the_listener() {
+        for shortcut in [
+            "command+space",
+            "ctrl+space",
+            "option+left",
+            "option+escape",
+            "f5",
+        ] {
+            assert_eq!(as_system_hotkey(shortcut), None, "{shortcut}");
+        }
+    }
 }
