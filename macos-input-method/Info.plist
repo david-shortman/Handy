@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.pais.handy.dev.inputmethod.live</string>
+<key>CFBundleName</key><string>Handy Dictation Dev</string>
+<key>CFBundleExecutable</key><string>HandyInput</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSUIElement</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>InputMethodConnectionName</key><string>com_pais_handy_dev_live_connection</string>
+<key>InputMethodServerControllerClass</key><string>HandyInputController</string>
+<key>InputMethodType</key><string>palette</string>
+<key>TISInputSourceID</key><string>com.pais.handy.dev.inputmethod.live</string>
+</dict></plist>
