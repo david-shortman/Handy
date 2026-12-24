@@ -177,6 +177,20 @@ const settingUpdaters: {
     commands.changeExperimentalEnabledSetting(value as boolean),
   lazy_stream_close: (value) =>
     commands.changeLazyStreamCloseSetting(value as boolean),
+  remap_mic_key: async (value) => {
+    const result = await commands.changeRemapMicKeySetting(value as boolean);
+    if (result.status === "error") {
+      notify({ title: result.error });
+      throw new Error(result.error);
+    }
+  },
+  live_typing: async (value) => {
+    const result = await commands.changeLiveTypingSetting(value as boolean);
+    if (result.status === "error") {
+      notify({ title: result.error });
+      throw new Error(result.error);
+    }
+  },
   airpods_mode: async (value) => {
     const result = await commands.changeAirpodsModeSetting(value as boolean);
     if (result.status === "error") {

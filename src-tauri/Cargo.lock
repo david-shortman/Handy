@@ -2548,6 +2548,7 @@ dependencies = [
  "gtk",
  "gtk-layer-shell",
  "handy-keys",
+ "handy-live-input",
  "handy-recorder",
  "hf-hub",
  "hound",
@@ -2657,6 +2658,16 @@ dependencies = [
  "serde",
  "thiserror 2.0.18",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "handy-live-input"
+version = "0.1.0"
+dependencies = [
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

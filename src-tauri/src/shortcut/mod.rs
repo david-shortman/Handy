@@ -1409,6 +1409,34 @@ pub fn change_lazy_stream_close_setting(app: AppHandle, enabled: bool) -> Result
 
 #[tauri::command]
 #[specta::specta]
+pub fn change_remap_mic_key_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if enabled {
+        crate::mic_key::apply()?;
+    } else {
+        crate::mic_key::clear();
+    }
+    let mut settings = settings::get_settings(&app);
+    settings.remap_mic_key = enabled;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_live_typing_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if enabled {
+        crate::live_typing::prepare()?;
+    }
+    let mut settings = settings::get_settings(&app);
+    settings.live_typing = enabled;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn change_vad_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     settings.vad_enabled = enabled;

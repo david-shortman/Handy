@@ -227,6 +227,7 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Cancel any ongoing recording
     let audio_manager = app.state::<Arc<AudioRecordingManager>>();
     let recording_was_active = audio_manager.is_recording();
+    crate::live_typing::cancel(app);
     audio_manager.cancel_recording();
 
     // Abandon any live streaming transcription, and stop a transcription

@@ -47,7 +47,7 @@ fn with_enigo<T: Send + 'static>(
         .map_err(|_| "Main thread dropped the input request".to_string())?
 }
 
-fn write_text_to_clipboard(app_handle: &AppHandle, text: &str) -> Result<(), String> {
+pub(crate) fn write_text_to_clipboard(app_handle: &AppHandle, text: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if is_wayland() && is_wl_copy_available() {
         info!("Using wl-copy for clipboard write on Wayland");
@@ -897,7 +897,7 @@ pub enum PasteOutcome {
 }
 
 /// Whether `paste_method` works by sending keystrokes to the focused window.
-fn sends_keys(paste_method: PasteMethod) -> bool {
+pub(crate) fn sends_keys(paste_method: PasteMethod) -> bool {
     match paste_method {
         PasteMethod::Direct
         | PasteMethod::CtrlV

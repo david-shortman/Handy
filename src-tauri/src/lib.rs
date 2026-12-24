@@ -14,9 +14,16 @@ mod helpers;
 mod input;
 mod language_detection;
 mod languages;
+#[cfg(target_os = "macos")]
+mod live_typing;
+#[cfg(not(target_os = "macos"))]
+#[path = "live_typing_other.rs"]
+mod live_typing;
 mod llm_client;
 mod managers;
 mod memory;
+#[cfg(target_os = "macos")]
+mod mic_key;
 mod notices;
 mod overlay;
 mod paste_tx;
@@ -738,6 +745,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_mute_while_recording_setting,
             shortcut::change_append_trailing_space_setting,
             shortcut::change_lazy_stream_close_setting,
+            shortcut::change_remap_mic_key_setting,
+            shortcut::change_live_typing_setting,
             shortcut::change_vad_enabled_setting,
             shortcut::change_long_form_chunking_setting,
             shortcut::change_vad_backend_setting,
@@ -1103,6 +1112,8 @@ pub fn run(cli_args: CliArgs) {
             WEBVIEW_LOG_STREAMING.store(settings.debug_mode, Ordering::Relaxed);
             let app_handle = app.handle().clone();
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
+            #[cfg(target_os = "macos")]
+            app.manage(live_typing::LiveTyping::default());
 
             initialize_core_logic(&app_handle);
 
@@ -1110,6 +1121,22 @@ pub fn run(cli_args: CliArgs) {
             // silently blocks keyed shortcuts, warns the user, and activates
             // the Carbon fallback. See secure_input.rs and issue #1578.
             secure_input::init(&app_handle);
+
+            #[cfg(target_os = "macos")]
+            if settings.live_typing {
+                std::thread::spawn(|| {
+                    if let Err(e) = live_typing::prepare() {
+                        log::warn!("Live typing is on but unavailable: {e}");
+                    }
+                });
+            }
+
+            #[cfg(target_os = "macos")]
+            if settings.remap_mic_key {
+                if let Err(e) = mic_key::apply() {
+                    log::error!("Failed to remap the mic key: {e}");
+                }
+            }
 
             // Populate the overlay-enabled cache from initial settings so the
             // audio path (overlay::emit_levels, called ~24 Hz during recording)
@@ -1215,6 +1242,8 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Exit => mic_key::clear(),
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end
         // of its stdin closes, even if it is hung. Waiting on an unload here

@@ -1431,6 +1431,7 @@ fn agreed_language(transcripts: &[Transcript]) -> Option<String> {
 }
 
 fn emit_stream_text(app_handle: &AppHandle, committed: &str, tentative: &str) {
+    crate::live_typing::show(app_handle, format!("{committed}{tentative}"));
     let _ = StreamTextEvent {
         committed: committed.to_string(),
         tentative: tentative.to_string(),

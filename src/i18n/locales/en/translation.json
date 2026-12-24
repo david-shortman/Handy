@@ -477,6 +477,14 @@
         "label": "Experimental Features",
         "description": "Enable experimental features that are still in development."
       },
+      "liveTyping": {
+        "label": "Type Into the Text Field",
+        "description": "Puts your words straight into the text field through Handy's input method instead of pasting. They appear as you speak when your model supports it. Doesn't work with Auto Submit."
+      },
+      "remapMicKey": {
+        "label": "Use Mic Key as F18",
+        "description": "Turns the microphone key (F5) into F18 while Handy is running, so it can be your shortcut instead of starting macOS Dictation. Choose Tauri Global Shortcut below, then record the key."
+      },
       "lazyStreamClose": {
         "label": "Keep Mic Open Between Transcriptions",
         "description": "Keeps the microphone stream open for 30 seconds after recording stops, reducing latency for back-to-back transcriptions. May degrade Bluetooth audio quality while active."
@@ -956,6 +964,8 @@
     "pasteBlockedElevated": "The active application is running as administrator, so Handy can't paste into it. You can copy the transcript from History.",
     "postProcessFailedTitle": "Pasted Without Post-Processing",
     "postProcessFailed": "Post Process didn't finish, so the transcript was pasted as is.",
+    "transcriptCopiedTitle": "Copied Instead",
+    "transcriptCopied": "The text field didn't take your words. Press ⌘V to paste them.",
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",

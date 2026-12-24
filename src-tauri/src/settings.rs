@@ -509,6 +509,14 @@ pub struct AppSettings {
     pub experimental_enabled: bool,
     #[serde(default)]
     pub lazy_stream_close: bool,
+    /// Experimental, macOS only: turn the mic key into F18 while Handy runs,
+    /// so it works as a shortcut without watching the keyboard.
+    #[serde(default)]
+    pub remap_mic_key: bool,
+    /// Experimental, macOS only: type into the focused field through Handy's
+    /// input method, live when the model streams, instead of pasting.
+    #[serde(default)]
+    pub live_typing: bool,
     /// Experimental, macOS only: move a Bluetooth headset (AirPods) to this
     /// Mac while recording, so its microphone does not return silence while
     /// another Apple device is playing through it.
@@ -1056,6 +1064,8 @@ pub fn get_default_settings() -> AppSettings {
         theme: default_theme(),
         experimental_enabled: false,
         lazy_stream_close: false,
+        remap_mic_key: false,
+        live_typing: false,
         airpods_mode: false,
         keyboard_implementation: KeyboardImplementation::default(),
         show_tray_icon: default_show_tray_icon(),
